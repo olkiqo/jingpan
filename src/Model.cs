@@ -29,6 +29,7 @@ namespace JingPan
         public string ValueName;
         public string Note;
         public string GuardRoot;
+        public bool RequiresAdmin;
 
         public CleanAction(ActionKind kind, string target)
         {
@@ -62,6 +63,7 @@ namespace JingPan
         public int AssocCount;
         public bool IsAssociation;
         public bool IsLeftover;
+        public bool RequiresAdmin;
         public List<string> Paths = new List<string>();
         public List<CleanAction> Actions = new List<CleanAction>();
 
@@ -80,6 +82,7 @@ namespace JingPan
             get
             {
                 if (IsAssociation) return AssocCount + " 项";
+                if (Size <= 0 && FileCount <= 0) return "注册表";
                 return Fmt.Bytes(Size);
             }
         }
@@ -90,6 +93,7 @@ namespace JingPan
             {
                 if (IsAssociation) return "默认打开方式";
                 if (FileCount > 0) return FileCount + " 个文件";
+                if (Size <= 0) return "配置项";
                 return "";
             }
         }
@@ -181,6 +185,28 @@ namespace JingPan
         public int ErrorCount;
         public List<string> Errors = new List<string>();
         public bool RestorePointCreated;
+        public bool NeedsAdmin;
+    }
+
+    public class CleanPlan
+    {
+        public string Id;
+        public List<string> FindingIds = new List<string>();
+        public bool LockComponents = true;
+        public bool RestoreAssociations = true;
+        public string CreatedAt;
+        public string User;
+    }
+
+    public class CleanResult
+    {
+        public string PlanId;
+        public string SessionId;
+        public long FreedBytes;
+        public int CleanedItems;
+        public int ErrorCount;
+        public List<string> Errors = new List<string>();
+        public bool Success;
     }
 
     public class RestoreReport
