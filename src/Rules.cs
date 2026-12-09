@@ -348,20 +348,79 @@ namespace JingPan
 
         private static void ScanThunder(ScanResult result, string root)
         {
+            string program = Path.Combine(root, "Program");
+
+            // 迅雷影音（XMP）—— 捆绑的独立视频播放器
+            AddModule(result, "thunder.xmp", Vendor.Thunder, "迅雷影音 / 视频播放器（XMP）",
+                "迅雷捆绑的独立视频播放器“迅雷影音”，与下载主功能无关。",
+                Path.Combine(program, "XMP"), root, Risk.Recommended, true,
+                "Xmp.exe 的版本信息为“迅雷影音”（深圳市迅雷网络技术有限公司），约 214 MB，包含播放器主程序、解码器与媒体库。",
+                "删除后迅雷客户端内的视频播放、边下边播、截图预览等功能可能不可用；位于 Program Files，需要管理员权限。",
+                new string[] { "Xmp", "APlayer", "Ttxmpc97" }, true, true);
+
+            AddModule(result, "thunder.xmpplugin", Vendor.Thunder, "迅雷影音播放插件（XmpPlugin）",
+                "迅雷客户端内嵌的播放器插件，随迅雷影音一起安装。",
+                Path.Combine(program, @"resources\app\plugins\XmpPlugin"), root, Risk.Recommended, true,
+                "包含 XmpPlayer.node、APlayer.exe 等内嵌播放入口，约 7.6 MB。",
+                "删除后客户端内的“播放”入口会失效；需要管理员权限。",
+                new string[] { }, false, true);
+
+            AddModule(result, "thunder.codecs", Vendor.Thunder, "迅雷视频解码器",
+                "迅雷播放与预览使用的共享解码器目录（codecs）。",
+                Path.Combine(program, "codecs"), root, Risk.Caution, false,
+                "包含 LAV Filters、RealMedia、Intel 解码器等，约 82 MB。迅雷的边下边播和部分格式预览会用到。",
+                "如果仍需要迅雷内的视频预览，请保留；需要管理员权限。",
+                new string[] { }, false, true);
+
+            string se = Path.Combine(program, "se.exe");
+            if (File.Exists(se))
+            {
+                int c;
+                long size = Fs.Measure(se, out c);
+                Finding f = NewFinding("thunder.se", Vendor.Thunder, "迅雷目录中的 360 浏览器组件",
+                    "迅雷安装目录里捆绑的 360 安全浏览器组件（se.exe）。", Risk.Caution, false);
+                f.Path = se;
+                f.Size = size;
+                f.FileCount = 1;
+                f.RequiresAdmin = true;
+                f.Detail = "se.exe 的版本信息显示为“360安全浏览器”（360.cn），约 5.4 MB，与迅雷的下载主功能无关。";
+                f.Warning = "该文件位于迅雷主程序目录，删除后如有迅雷功能依赖它可能受影响；需要管理员权限。";
+                f.Actions.Add(new CleanAction(ActionKind.DeletePath, se) { GuardRoot = root, RequiresAdmin = true });
+                result.Findings.Add(f);
+            }
+
+            ScanXmpRegistry(result);
+
+            // 独立安装的“迅雷影音”
+            InstalledApp videoApp = Apps.Find("迅雷影音", null);
+            if (videoApp == null) videoApp = Apps.Find("迅雷播放器", null);
+            if (videoApp != null)
+            {
+                Finding f = NewFinding("thunder.videoapp", Vendor.Thunder, "迅雷影音（独立安装）",
+                    "单独安装的迅雷影音播放器，与迅雷下载主功能无关。", Risk.Recommended, false);
+                f.RequiresAdmin = true;
+                f.Detail = "安装位置：" + (string.IsNullOrEmpty(videoApp.InstallLocation) ? "未知" : videoApp.InstallLocation) +
+                           "\n卸载命令：" + videoApp.UninstallString;
+                f.Warning = "将调用迅雷影音自带的卸载程序，可能需要管理员权限；建议先关闭播放器。";
+                f.Actions.Add(new CleanAction(ActionKind.RunUninstaller, videoApp.UninstallString) { RequiresAdmin = true });
+                result.Findings.Add(f);
+            }
+
+            // 迅雷影音数据目录（残留较多时才提示）
             string videoData = Path.Combine(Paths.AppData, "迅雷影音");
             if (Directory.Exists(videoData))
             {
                 int c;
                 long s = Fs.Measure(videoData, out c);
-                if (s > 20L * 1024 * 1024)
+                if (s > 5L * 1024 * 1024)
                 {
-                    Finding f = NewFinding("thunder.video", Vendor.Thunder, "迅雷影音",
-                        "迅雷捆绑的独立影音播放器数据。", Risk.Caution, false);
+                    Finding f = NewFinding("thunder.videodata", Vendor.Thunder, "迅雷影音数据残留",
+                        "迅雷影音在用户目录留下的播放记录、媒体库与缓存。", Risk.Recommended, true);
                     f.Path = videoData;
                     f.Size = s;
                     f.FileCount = c;
-                    f.Detail = "迅雷影音是独立于下载功能的播放器组件。";
-                    f.Warning = "删除后迅雷影音可能无法使用。";
+                    f.Detail = "迅雷影音的用户数据目录。清理播放器后这些数据已无用途。";
+                    f.Warning = "不会影响个人视频文件。";
                     f.Actions.Add(new CleanAction(ActionKind.DeletePath, videoData) { GuardRoot = Paths.AppData });
                     result.Findings.Add(f);
                 }
@@ -370,7 +429,7 @@ namespace JingPan
             string[] suspects = new string[] { "XunleiBrowser.exe", "ThunderGameBox.exe", "XunleiVideo.exe" };
             foreach (string s in suspects)
             {
-                string p = Path.Combine(root, "Program", s);
+                string p = Path.Combine(program, s);
                 if (File.Exists(p))
                 {
                     int c;
@@ -380,16 +439,156 @@ namespace JingPan
                     f.Path = p;
                     f.Size = size;
                     f.FileCount = 1;
+                    f.RequiresAdmin = true;
                     f.Detail = "该程序位于迅雷主程序目录，疑似与下载主功能无关的附加组件。建议确认用途后再清理。";
-                    f.Actions.Add(new CleanAction(ActionKind.DeletePath, p) { GuardRoot = root });
+                    f.Actions.Add(new CleanAction(ActionKind.DeletePath, p) { GuardRoot = root, RequiresAdmin = true });
                     result.Findings.Add(f);
                 }
             }
         }
 
+        /// <summary>迅雷影音（XMP）的系统注册表与文件关联。</summary>
+        private static void ScanXmpRegistry(ScanResult result)
+        {
+            List<string> progIds = new List<string>();
+            try
+            {
+                using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Classes"))
+                {
+                    if (k != null)
+                    {
+                        foreach (string n in k.GetSubKeyNames())
+                        {
+                            if (n.StartsWith("xmp.", StringComparison.OrdinalIgnoreCase))
+                                progIds.Add(@"HKEY_LOCAL_MACHINE\SOFTWARE\Classes\" + n);
+                        }
+                    }
+                }
+            }
+            catch { }
+            try
+            {
+                using (RegistryKey baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry32))
+                using (RegistryKey k = baseKey.OpenSubKey(@"SOFTWARE\Classes"))
+                {
+                    if (k != null)
+                    {
+                        foreach (string n in k.GetSubKeyNames())
+                        {
+                            if (!n.StartsWith("xmp.", StringComparison.OrdinalIgnoreCase)) continue;
+                            string full = @"HKEY_LOCAL_MACHINE\SOFTWARE\Classes\" + n;
+                            if (!progIds.Contains(full)) progIds.Add(full);
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            string[] appKeys = new string[]
+            {
+                @"HKEY_LOCAL_MACHINE\SOFTWARE\Classes\Applications\XMP.exe",
+                @"HKEY_LOCAL_MACHINE\SOFTWARE\Classes\Applications\Ttxmpc97.exe"
+            };
+
+            if (progIds.Count > 0)
+            {
+                Finding f = NewFinding("thunder.xmpreg", Vendor.Thunder, "迅雷影音文件类型注册",
+                    "迅雷影音向系统注册了 " + progIds.Count + " 个视频 / 音频 / 字幕文件类型。",
+                    Risk.Recommended, true);
+                f.IsAssociation = true;
+                f.AssocCount = progIds.Count;
+                f.RequiresAdmin = true;
+                f.Detail = "这些 xmp.* 程序 ID 让“迅雷影音”出现在各类视频、音频、字幕文件的打开方式里。" +
+                           "清理后“打开方式”列表不会再残留失效的迅雷影音条目。";
+                f.Warning = "注册表项位于系统级（HKLM），需要管理员权限；不会删除任何个人文件。";
+                foreach (string key in progIds)
+                    f.Actions.Add(new CleanAction(ActionKind.DeleteRegistryKey, key) { RequiresAdmin = true });
+                foreach (string key in appKeys)
+                    if (Reg.KeyExists(key))
+                        f.Actions.Add(new CleanAction(ActionKind.DeleteRegistryKey, key) { RequiresAdmin = true });
+                result.Findings.Add(f);
+            }
+
+            string hkcuCfg = @"HKEY_CURRENT_USER\Software\Thunder Network\Xmp";
+            string hklmCfg = @"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Thunder Network\Xmp";
+            if (Reg.KeyExists(hkcuCfg) || Reg.KeyExists(hklmCfg))
+            {
+                Finding f = NewFinding("thunder.xmpcfg", Vendor.Thunder, "迅雷影音配置",
+                    "迅雷影音的安装路径、关联设置等注册表配置。", Risk.Recommended, true);
+                f.RequiresAdmin = Reg.KeyExists(hklmCfg);
+                f.Detail = "包含迅雷影音的安装目录与关联开关。清理播放器后这些配置已无用途。";
+                if (Reg.KeyExists(hkcuCfg))
+                    f.Actions.Add(new CleanAction(ActionKind.DeleteRegistryKey, hkcuCfg));
+                if (Reg.KeyExists(hklmCfg))
+                    f.Actions.Add(new CleanAction(ActionKind.DeleteRegistryKey, hklmCfg) { RequiresAdmin = true });
+                result.Findings.Add(f);
+            }
+
+            // 被迅雷影音接管的默认打开方式 / 打开方式候选
+            Dictionary<string, string> exts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            string fileExtsRoot = @"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts";
+            try
+            {
+                using (RegistryKey baseK = Registry.CurrentUser.OpenSubKey(fileExtsRoot))
+                {
+                    if (baseK != null)
+                    {
+                        foreach (string ext in baseK.GetSubKeyNames())
+                        {
+                            try
+                            {
+                                using (RegistryKey uc = baseK.OpenSubKey(ext + @"\UserChoice"))
+                                {
+                                    if (uc != null)
+                                    {
+                                        string prog = uc.GetValue("ProgID") as string;
+                                        if (!string.IsNullOrEmpty(prog) &&
+                                            prog.StartsWith("xmp.", StringComparison.OrdinalIgnoreCase))
+                                            exts[ext] = prog;
+                                    }
+                                }
+                                using (RegistryKey ow = baseK.OpenSubKey(ext + @"\OpenWithProgids"))
+                                {
+                                    if (ow != null)
+                                    {
+                                        foreach (string n in ow.GetValueNames())
+                                        {
+                                            if (n.StartsWith("xmp.", StringComparison.OrdinalIgnoreCase) &&
+                                                !exts.ContainsKey(ext))
+                                                exts[ext] = n;
+                                        }
+                                    }
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            if (exts.Count > 0)
+            {
+                List<string> list = new List<string>(exts.Keys);
+                list.Sort();
+                string shown;
+                if (list.Count <= 14) shown = string.Join("、", list.ToArray());
+                else shown = string.Join("、", list.GetRange(0, 14).ToArray()) + " 等 " + list.Count + " 种";
+                Finding f = NewFinding("thunder.xmpassoc", Vendor.Thunder, "迅雷影音接管的默认打开方式",
+                    "这 " + exts.Count + " 种格式当前或曾经默认用迅雷影音打开。", Risk.Recommended, true);
+                f.IsAssociation = true;
+                f.AssocCount = exts.Count;
+                f.Detail = "被接管的格式：" + shown + "。清理后会恢复为 PotPlayer / 系统默认。";
+                f.Warning = "只修改默认打开方式，不会删除任何媒体文件。";
+                foreach (KeyValuePair<string, string> kv in exts)
+                    f.Actions.Add(new CleanAction(ActionKind.RestoreAssociation, kv.Key, kv.Value));
+                result.Findings.Add(f);
+            }
+        }
+
         private static void AddModule(ScanResult result, string id, string vendor, string title,
             string summary, string path, string guardRoot, Risk risk, bool def,
-            string detail, string warning, string[] processes, bool lockAfter)
+            string detail, string warning, string[] processes, bool lockAfter, bool requiresAdmin = false)
         {
             if (!Directory.Exists(path) && !File.Exists(path)) return;
             if (Fs.IsLockedPlaceholder(path)) return;
@@ -403,6 +602,7 @@ namespace JingPan
             f.FileCount = count;
             f.Detail = detail;
             f.Warning = warning;
+            f.RequiresAdmin = requiresAdmin;
 
             foreach (string p in processes)
             {
@@ -412,11 +612,13 @@ namespace JingPan
             }
             CleanAction del = new CleanAction(ActionKind.DeletePath, path);
             del.GuardRoot = guardRoot;
+            del.RequiresAdmin = requiresAdmin;
             f.Actions.Add(del);
             if (lockAfter)
             {
                 CleanAction lk = new CleanAction(ActionKind.LockPath, path);
                 lk.GuardRoot = guardRoot;
+                lk.RequiresAdmin = requiresAdmin;
                 f.Actions.Add(lk);
             }
             result.Findings.Add(f);
