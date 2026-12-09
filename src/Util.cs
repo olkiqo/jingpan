@@ -82,6 +82,16 @@ namespace JingPan
             }
         }
 
+        public static string PlansRoot
+        {
+            get
+            {
+                string s = Path.Combine(AppRoot, "Plans");
+                Directory.CreateDirectory(s);
+                return s;
+            }
+        }
+
         public static string LogRoot
         {
             get
