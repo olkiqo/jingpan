@@ -1,0 +1,13 @@
+# 本地运行数据与测试产物（不纳入版本管理）
+_appdata/
+_qdata/
+_hostdata/
+tests/_testdata/
+tests/_hostdata/
+tests/_qdata/
+tests/_appdata/
+*.log
+
+# 系统生成文件
+Thumbs.db
+Desktop.ini
