@@ -201,6 +201,11 @@ namespace JingPan
                 new Rectangle(titleX, 13, titleMax, 22), Theme.Text,
                 TextFormatFlags.NoPadding | TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
             DrawRiskBadge(g, titleX + tw + 10, 15);
+            if (Data.RequiresAdmin)
+            {
+                int rw = TextRenderer.MeasureText(Data.RiskLabel, Theme.FontTiny).Width + 16;
+                DrawAdminBadge(g, titleX + tw + 16 + rw, 15);
+            }
 
             string summary = Theme.Ellipsis(Data.Summary, Theme.FontSmall, Width - titleX - 180);
             TextRenderer.DrawText(g, summary, Theme.FontSmall,
@@ -273,6 +278,17 @@ namespace JingPan
             TextRenderer.DrawText(g, vendor, Theme.FontTiny,
                 new Rectangle(Width - 200, linkY, 178, 20), Theme.Muted,
                 TextFormatFlags.NoPadding | TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
+        }
+
+        private void DrawAdminBadge(Graphics g, int x, int y)
+        {
+            string text = "需管理员";
+            int w = TextRenderer.MeasureText(text, Theme.FontTiny).Width + 16;
+            Rectangle r = new Rectangle(x, y + 1, w, 19);
+            using (SolidBrush b = new SolidBrush(Theme.Alpha(Theme.Blue, 24)))
+                Theme.FillRound(g, b, r, 9);
+            TextRenderer.DrawText(g, text, Theme.FontTiny, r, Theme.Blue,
+                TextFormatFlags.NoPadding | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
 
         private void DrawRiskBadge(Graphics g, int x, int y)
