@@ -185,7 +185,9 @@ namespace JingPan
                     }
                     catch (Exception ex)
                     {
-                        AddError(report, f.Title + "：" + ex.Message);
+                        string msg = f.Title + "：" + ex.Message;
+                        if (ex is UnauthorizedAccessException) msg += "（需要管理员权限）";
+                        AddError(report, msg);
                         Log.Error("Action " + a.Kind + " failed on " + a.Target + ": " + ex);
                     }
                 }
@@ -219,9 +221,68 @@ namespace JingPan
 
             Native.NotifyAssociations();
             report.ManifestPath = session.ManifestPath;
+            report.NeedsAdmin = NeedsAdmin(findings);
             Log.Info("Clean done. items=" + report.CleanedItems + " freed=" + report.FreedBytes + " errors=" + report.ErrorCount);
             if (progress != null) progress("清理完成", 100);
             return report;
+        }
+
+        public static bool NeedsAdmin(List<Finding> findings)
+        {
+            foreach (Finding f in findings)
+            {
+                if (f.RequiresAdmin) return true;
+                foreach (CleanAction a in f.Actions)
+                    if (a.RequiresAdmin) return true;
+            }
+            return false;
+        }
+
+        public static string WritePlan(CleanPlan plan)
+        {
+            Directory.CreateDirectory(Paths.PlansRoot);
+            string path = Path.Combine(Paths.PlansRoot, plan.Id + ".json");
+            File.WriteAllText(path, Json.Serialize(plan), Encoding.UTF8);
+            return path;
+        }
+
+        /// <summary>以管理员身份运行时执行清理计划（由 --elevated-clean 调用）。</summary>
+        public static CleanResult RunPlan(string planPath, string resultPath)
+        {
+            CleanResult res = new CleanResult();
+            try
+            {
+                CleanPlan plan = Json.Deserialize<CleanPlan>(File.ReadAllText(planPath, Encoding.UTF8));
+                if (plan == null) throw new Exception("无法读取清理计划");
+                res.PlanId = plan.Id;
+
+                ScanResult scan = Rules.Scan();
+                List<Finding> selected = new List<Finding>();
+                foreach (Finding f in scan.Findings)
+                    if (plan.FindingIds.Contains(f.Id)) selected.Add(f);
+
+                CleanOptions opt = new CleanOptions();
+                opt.LockComponents = plan.LockComponents;
+                opt.RestoreAssociations = plan.RestoreAssociations;
+
+                CleanReport report = Clean(selected, opt, null);
+                res.SessionId = report.SessionId;
+                res.FreedBytes = report.FreedBytes;
+                res.CleanedItems = report.CleanedItems;
+                res.ErrorCount = report.ErrorCount;
+                res.Errors = report.Errors;
+                res.Success = report.ErrorCount == 0;
+            }
+            catch (Exception ex)
+            {
+                res.Success = false;
+                res.ErrorCount++;
+                res.Errors.Add(ex.Message);
+                Log.Error("Elevated plan failed: " + ex);
+            }
+            try { File.WriteAllText(resultPath, Json.Serialize(res), Encoding.UTF8); }
+            catch (Exception ex) { Log.Warn("Cannot write elevated result: " + ex.Message); }
+            return res;
         }
 
         private static bool SafeDeleteAllowed(CleanAction a)
@@ -385,7 +446,8 @@ namespace JingPan
             string currentStr = current == null ? "" : current.ToString();
             if (string.IsNullOrEmpty(currentStr) ||
                 currentStr.StartsWith("Quark", StringComparison.OrdinalIgnoreCase) ||
-                currentStr.StartsWith("Baidu", StringComparison.OrdinalIgnoreCase))
+                currentStr.StartsWith("Baidu", StringComparison.OrdinalIgnoreCase) ||
+                currentStr.StartsWith("xmp", StringComparison.OrdinalIgnoreCase))
             {
                 if (!string.IsNullOrEmpty(fallback)) Reg.SetValue(classKey, null, fallback);
                 else if (!string.IsNullOrEmpty(currentStr)) Reg.DeleteValue(classKey, null);
@@ -396,7 +458,8 @@ namespace JingPan
             {
                 if (string.Equals(n, hijackProgId, StringComparison.OrdinalIgnoreCase) ||
                     n.StartsWith("QuarkHTM", StringComparison.OrdinalIgnoreCase) ||
-                    n.StartsWith("BaiduNetdiskImageViewer", StringComparison.OrdinalIgnoreCase))
+                    n.StartsWith("BaiduNetdiskImageViewer", StringComparison.OrdinalIgnoreCase) ||
+                    n.StartsWith("xmp.", StringComparison.OrdinalIgnoreCase))
                     Reg.DeleteValue(openWith, n);
             }
 
@@ -409,7 +472,9 @@ namespace JingPan
                 if (string.IsNullOrEmpty(v)) continue;
                 if (v.IndexOf("quark.exe", StringComparison.OrdinalIgnoreCase) >= 0 ||
                     v.IndexOf("BaiduNetdiskImageViewer", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    v.IndexOf("media_container", StringComparison.OrdinalIgnoreCase) >= 0)
+                    v.IndexOf("media_container", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    v.IndexOf("Xmp.exe", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    v.IndexOf("Ttxmpc97", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     Reg.DeleteValue(openList, n);
                     removedChars.Add(n);
