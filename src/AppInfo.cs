@@ -9,7 +9,7 @@ namespace JingPan
     {
         public const string Name = "净界 CleanSweep";
         public const string ShortName = "净界";
-        public const string Version = "1.0.0";
+        public const string Version = "1.1.0";
         public const string Author = "Pes";
         public const string Copyright = "© 2026 Pes. 保留所有权利。";
 
