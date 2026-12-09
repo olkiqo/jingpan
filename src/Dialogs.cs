@@ -108,7 +108,7 @@ namespace JingPan
 
         public CleanOptions Options = new CleanOptions();
 
-        public ConfirmDialog(List<Finding> items)
+        public ConfirmDialog(List<Finding> items, bool isAdmin)
         {
             _items = items;
             Headline = "确认清理";
@@ -127,7 +127,14 @@ namespace JingPan
             }
             _hasDeep = deep > 0;
             _hasAssoc = false;
-            foreach (Finding f in items) if (f.IsAssociation) _hasAssoc = true;
+            int admin = 0;
+            foreach (Finding f in items)
+            {
+                if (f.IsAssociation) _hasAssoc = true;
+                if (f.RequiresAdmin) admin++;
+            }
+            if (admin > 0 && !isAdmin)
+                Subline = "文件先移入隔离区，可随时还原；其中 " + admin + " 项需要管理员权限，确认后会弹出 UAC 提示。";
 
             _lock = new ToggleSwitch();
             _lock.Checked = true;
