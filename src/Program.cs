@@ -51,6 +51,14 @@ namespace JingPan
         {
             try { Console.OutputEncoding = Encoding.UTF8; } catch { }
             string cmd = args[0].ToLowerInvariant();
+            if (cmd == "--elevated-clean")
+            {
+                string plan = args.Length > 1 ? args[1] : null;
+                string result = args.Length > 2 ? args[2] : null;
+                if (!string.IsNullOrEmpty(plan) && !string.IsNullOrEmpty(result))
+                    Cleaner.RunPlan(plan, result);
+                return true;
+            }
             if (cmd == "--version" || cmd == "-v")
             {
                 Console.WriteLine(AppInfo.Name + " v" + AppInfo.Version + "  ·  作者 " + AppInfo.Author);
