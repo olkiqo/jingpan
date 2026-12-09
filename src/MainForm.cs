@@ -649,8 +649,14 @@ namespace JingPan
             foreach (Finding f in _scan.Findings) if (f.Selected) selected.Add(f);
             if (selected.Count == 0) return;
 
-            ConfirmDialog confirm = new ConfirmDialog(selected);
+            ConfirmDialog confirm = new ConfirmDialog(selected, _scan.IsAdmin);
             if (confirm.ShowDialog(this) != DialogResult.OK) return;
+
+            if (Cleaner.NeedsAdmin(selected) && !_scan.IsAdmin)
+            {
+                RunElevatedClean(selected, confirm.Options);
+                return;
+            }
 
             _busy = true;
             _loading.Start("正在清理…");
@@ -694,6 +700,88 @@ namespace JingPan
         {
             public string Text;
             public int Percent;
+        }
+
+        /// <summary>部分项目位于 Program Files / HKLM，需要管理员权限时通过 UAC 重新执行。</summary>
+        private async void RunElevatedClean(List<Finding> selected, CleanOptions options)
+        {
+            _busy = true;
+            _loading.Start("正在请求管理员权限…");
+            _cleanBtn.Enabled = false;
+            _hero.Primary.Enabled = false;
+            _selectRec.Enabled = false;
+            string resultPath = null;
+            try
+            {
+                CleanPlan plan = new CleanPlan();
+                plan.Id = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff");
+                plan.CreatedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+                plan.User = Environment.UserName;
+                plan.LockComponents = options.LockComponents;
+                plan.RestoreAssociations = options.RestoreAssociations;
+                foreach (Finding f in selected) plan.FindingIds.Add(f.Id);
+
+                string planPath = Cleaner.WritePlan(plan);
+                resultPath = Path.Combine(Paths.PlansRoot, plan.Id + ".result.json");
+                if (File.Exists(resultPath)) File.Delete(resultPath);
+
+                ProcessStartInfo psi = new ProcessStartInfo(Paths.ExePath,
+                    "--elevated-clean \"" + planPath + "\" \"" + resultPath + "\"");
+                psi.UseShellExecute = true;
+                psi.Verb = "runas";
+                try { psi.WorkingDirectory = Path.GetDirectoryName(Paths.ExePath); } catch { }
+
+                Process proc = Process.Start(psi);
+                await Task.Run(delegate { proc.WaitForExit(900000); });
+
+                _loading.Stop();
+                _busy = false;
+
+                CleanResult res = null;
+                if (File.Exists(resultPath))
+                {
+                    try { res = Json.Deserialize<CleanResult>(File.ReadAllText(resultPath, Encoding.UTF8)); }
+                    catch { }
+                }
+                if (res == null)
+                {
+                    InfoDialog d = new InfoDialog("未完成", "管理员模式下没有返回结果",
+                        "可能取消了 UAC 授权，或被安全软件拦截。可以重试，或右键“以管理员身份运行”净界。");
+                    d.ShowDialog(this);
+                }
+                else
+                {
+                    ResultDialog rd = new ResultDialog(res.FreedBytes, res.CleanedItems, res.ErrorCount, "");
+                    rd.ShowDialog(this);
+                    if (rd.OpenQuarantine) ShowPage(1);
+                }
+                StartScan();
+            }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                _loading.Stop();
+                _busy = false;
+                if (ex.NativeErrorCode == 1223)
+                {
+                    InfoDialog d = new InfoDialog("已取消", "没有获得管理员权限", "清理未执行，文件没有任何改动。");
+                    d.ShowDialog(this);
+                }
+                else
+                {
+                    InfoDialog d = new InfoDialog("无法提权", "启动管理员模式失败", ex.Message);
+                    d.ShowDialog(this);
+                }
+                UpdateHero();
+            }
+            catch (Exception ex)
+            {
+                _loading.Stop();
+                _busy = false;
+                Log.Error("Elevated clean failed: " + ex);
+                InfoDialog d = new InfoDialog("清理失败", "操作没有完成", ex.Message);
+                d.ShowDialog(this);
+                UpdateHero();
+            }
         }
 
         private void ExportReport()
@@ -973,7 +1061,12 @@ namespace JingPan
             AddRuleCard("迅雷", "主功能：下载",
                 new string[]
                 {
-                    "迅雷影音数据 · 谨慎",
+                    "迅雷影音 / 视频播放器（XMP，约 214 MB） · 推荐清理 · 需管理员",
+                    "迅雷影音播放插件 XmpPlugin · 推荐清理 · 需管理员",
+                    "迅雷影音文件类型注册（xmp.*，107 项） · 推荐清理 · 需管理员",
+                    "迅雷影音接管的默认打开方式 · 推荐清理",
+                    "迅雷视频解码器 codecs（约 82 MB） · 谨慎 · 需管理员",
+                    "迅雷目录里的 360 浏览器组件 se.exe · 谨慎 · 需管理员",
                     "迅雷浏览器 / 游戏盒子等附加程序 · 谨慎"
                 });
             AddRuleCard("通用检测", "适用于未列入清单的软件",
@@ -1101,7 +1194,8 @@ namespace JingPan
                 "② 所有删除项先移入隔离区，支持一键还原",
                 "③ 修改注册表前自动导出备份，关联可恢复",
                 "④ 清理前显示风险等级，深度项目默认不勾选",
-                "⑤ 全部逻辑在本地运行，不联网、不上传"
+                "⑤ 全部逻辑在本地运行，不联网、不上传",
+                "⑥ 系统级项目（Program Files / HKLM）会通过 UAC 请求管理员权限"
             };
             int y = 52;
             foreach (string line in lines)
@@ -1111,7 +1205,7 @@ namespace JingPan
                 l.Location = new Point(22, y);
                 l.Size = new Size(710, 24);
                 safety.Controls.Add(l);
-                y += 30;
+                y += 27;
             }
 
             CardPanel license = new CardPanel();
